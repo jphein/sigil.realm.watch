@@ -227,12 +227,12 @@ It names two things on each device, from two seed sources:
 
 Verified parity (fantasy realm, node ids): **id7 → "Draconic Dominion", id8 → "Eldritch Nexus", id9 → "Jade Herald"** — identical to what the Go/Python/JS generators emit for the same seeds.
 
-**Pinned-snapshot practice.** smol vendors a **dated snapshot (2026-07-07) of the _generated_ word tables** (`go/realms.go` ≡ `realms.py` ≡ `realms.js` — 20 adjectives / 20 nouns per realm), copied verbatim — deliberately **not** `words/realms.json`. The three word sources currently disagree (generated ≠ `words/realms.json` ≠ lexicon's vocabularies) and the lexicon→sigil cutover is designed but unshipped, so pinning the generated tables protects device identities from silent name churn until that reconciles. See [#4](https://github.com/jphein/sigil.realm.watch/issues/4).
+**Pinned-snapshot practice.** smol vendors a **dated snapshot (2026-07-07) of the word tables the bindings shipped then**, copied verbatim, so device identities never move with a sigil release. Since the convergence (#18, #19) the three word sources agree: lexicon's vocabularies generate `words/realms.json` (lexicon `sync-vocabularies.sh --check` exits 0 when they match), and `words/realms.json` generates all five bindings (`tools/audit_corpora.py` checks every binding, order included). A consumer that wants today's names re-copies the bindings' tables and re-pins; one that must never rename keeps its snapshot. See [Word changes are breaking](#word-changes-are-breaking).
 
 ## Project Structure
 
 ```
-words/realms.json          # Canonical word lists (single source of truth)
+words/realms.json          # Word lists, generated from lexicon's vocabularies (edit them there)
 sync-words.sh              # Generates language-specific files from realms.json
 go/
   sigil.go                 # Core library + GenerateName
@@ -257,9 +257,19 @@ static/
 
 ### Editing Word Lists
 
-1. Edit `words/realms.json`
-2. Run `./sync-words.sh` to regenerate `go/realms.go`, `python/realm_sigil/realms.py`, and `js/realms.js`
-3. Never edit the generated files directly
+1. Edit the vocabularies in lexicon.realm.watch (`vocabularies/{realms,adjectives,nouns}.yaml`) and run its
+   `sync-vocabularies.sh --sigil-dir <this checkout>` to regenerate `words/realms.json`
+2. Run `./sync-words.sh --all` to regenerate every binding (go, python, js, rust, wordpress); it fails (exit 3) when
+   any binding is left behind `words/realms.json`
+3. Never edit `words/realms.json` or the generated files directly
+4. Check both links before a release: lexicon `sync-vocabularies.sh --check` and `python3 tools/audit_corpora.py`
+
+### Word changes are breaking
+
+Names come from `seed % len(list)`, so adding, removing or reordering ONE word re-maps every seed in that realm and
+renames every consumer's version names. Any change to a realm's word lists is a **major** version bump of sigil, named
+in the release notes with the realms it touches; additions are not minor. Consumers that must not rename pin a
+snapshot of the tables (as smol does) or pin sigil's major version.
 
 ### Testing
 
