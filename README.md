@@ -38,7 +38,9 @@ build:
 	go build -ldflags "$(SIGIL_LDFLAGS)" -o myapp .
 ```
 
-It checks every value before it reaches the build line. Never paste `$(shell git describe …)` or a branch name
+It checks every value it reads from git or `date` (ASCII, one line) before it reaches the build line, and a
+command-line or environment setting cannot replace those values. `SIGIL_PKG` (a fork's module path) is the one
+setting you may change; it must look like a Go import path, or the build stops with an error. Never paste `$(shell git describe …)` or a branch name
 straight into `-X '…'`: a tag such as `v1.2.3'$(id>x)` is a legal git ref, and that line then runs it at build
 time (#21). A value that fails its check becomes the default the binary reports without ldflags (`dev`, `unknown`,
 empty Describe); `make sigil-ldflags` prints the flags.
