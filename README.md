@@ -29,17 +29,19 @@ import sigil "github.com/jphein/sigil.realm.watch/go"
 http.Handle("/api/version", sigil.Handler("myapp", "My Application", "fantasy", "https://github.com/jphein/myapp"))
 ```
 
-Inject build info via ldflags in your Makefile:
+Inject build info via ldflags from `go/ldflags.mk` (include it, or copy it into your project):
 
 ```makefile
-LDFLAGS := -X 'github.com/jphein/sigil.realm.watch/go.Hash=$(shell git rev-parse --short HEAD)' \
-           -X 'github.com/jphein/sigil.realm.watch/go.Branch=$(shell git rev-parse --abbrev-ref HEAD)' \
-           -X 'github.com/jphein/sigil.realm.watch/go.Dirty=$(shell git diff --quiet && echo false || echo true)' \
-           -X 'github.com/jphein/sigil.realm.watch/go.Built=$(shell date -u +%Y-%m-%dT%H:%M:%SZ)'
+include path/to/sigil.realm.watch/go/ldflags.mk
 
 build:
-	go build -ldflags "$(LDFLAGS)" -o myapp .
+	go build -ldflags "$(SIGIL_LDFLAGS)" -o myapp .
 ```
+
+It checks every value before it reaches the build line. Never paste `$(shell git describe …)` or a branch name
+straight into `-X '…'`: a tag such as `v1.2.3'$(id>x)` is a legal git ref, and that line then runs it at build
+time (#21). A value that fails its check becomes the default the binary reports without ldflags (`dev`, `unknown`,
+empty Describe); `make sigil-ldflags` prints the flags.
 
 > **The package path in `-X` must match the module path exactly.** The Go linker
 > silently ignores `-X importpath.Var=value` when the symbol does not exist — no

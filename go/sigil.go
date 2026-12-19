@@ -12,14 +12,13 @@ import (
 	"time"
 )
 
-// Build-time variables injected via ldflags.
-// Example Makefile:
+// Build-time variables injected via ldflags. Use go/ldflags.mk, which checks each value before it reaches the
+// build line (a git tag or branch may legally hold ' or $( ), so pasting $(shell git describe …) into -X '…' runs it,
+// #21):
 //
-//	LDFLAGS := -X 'github.com/jphein/sigil.realm.watch/go.Hash=$(shell git rev-parse --short HEAD)' \
-//	           -X 'github.com/jphein/sigil.realm.watch/go.Branch=$(shell git rev-parse --abbrev-ref HEAD)' \
-//	           -X 'github.com/jphein/sigil.realm.watch/go.Dirty=$(shell test -z "$$(git status --porcelain)" && echo false || echo true)' \
-//	           -X 'github.com/jphein/sigil.realm.watch/go.Built=$(shell date -u +%Y-%m-%dT%H:%M:%SZ)' \
-//	           -X 'github.com/jphein/sigil.realm.watch/go.Describe=$(shell git describe --tags --match "v[0-9]*.[0-9]*.[0-9]*" --long 2>/dev/null)'
+//	include path/to/sigil.realm.watch/go/ldflags.mk
+//	build:
+//		go build -ldflags "$(SIGIL_LDFLAGS)" -o myapp .
 //
 // Describe is optional: without it (or without a version tag) semver and build are "" (issue #3). Dirty uses
 // `git status --porcelain` (staged and untracked changes count), as every other emitter does; `git diff --quiet`
