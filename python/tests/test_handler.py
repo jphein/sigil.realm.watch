@@ -3,6 +3,7 @@
 Run: python3 -m unittest discover -s python/tests
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -257,6 +258,47 @@ class GitInfoFailureTests(unittest.TestCase):
         with mock.patch.object(handler.subprocess, "run", side_effect=FileNotFoundError("git")):
             info = handler._git_info("/nonexistent-sigil-test")
         self.assertEqual(info, {"hash": "dev", "branch": "unknown", "dirty": False, "describe": ""})
+
+
+class BakedGitInfoTests(unittest.TestCase):
+    """#21 item 5: on an rsync deploy with no .git, JS read the baked .git_info and Python probed git only, so the two
+    bindings named one tree differently. Python now reads the same file by the same rules."""
+
+    def setUp(self):
+        handler._reset_git_cache()
+        self.dir = tempfile.mkdtemp(prefix="sigil-baked-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def bake(self, **d):
+        with open(os.path.join(self.dir, ".git_info"), "w") as f:
+            json.dump(d, f)
+
+    def test_a_baked_file_names_the_tree_without_git(self):
+        self.bake(hash="abc1234", branch="main", dirty=False, built="2026-12-18T00:00:00Z", describe="v1.2.3-0-gabc1234")
+        g = handler._git_info(self.dir)
+        self.assertEqual((g["hash"], g["branch"], g["dirty"], g["describe"]), ("abc1234", "main", False, "v1.2.3-0-gabc1234"))
+
+    def test_odd_fields_fall_back_as_the_js_handler_does(self):
+        self.bake(hash="abc1234", branch=7, dirty="yes")
+        g = handler._git_info(self.dir)
+        self.assertEqual((g["hash"], g["branch"], g["dirty"], g["describe"]), ("abc1234", "unknown", False, ""))
+
+    def test_a_file_without_a_hash_is_ignored(self):
+        self.bake(branch="main")
+        self.assertEqual(handler._git_info(self.dir)["hash"], "dev")
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_python_and_js_report_the_same_identity(self):
+        self.bake(hash="def5678", branch="release", dirty=True, describe="v2.0.0-3-gdef5678")
+        js = os.path.join(os.path.dirname(__file__), "..", "..", "js", "handler.js")
+        out = subprocess.run(["node", "-e", "const h = require(process.argv[1]); console.log(JSON.stringify(h.makeVersionResponse("
+                              "'x', 'y', 'fantasy', 'r', process.argv[2])))", os.path.abspath(js), self.dir],
+                             capture_output=True, text=True, timeout=30)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        j = json.loads(out.stdout)
+        p = handler.make_version_response("x", "y", "fantasy", "r", project_dir=self.dir)
+        for k in ("hash", "branch", "dirty", "semver", "build", "version"):
+            self.assertEqual(p.get(k), j.get(k), k)
 
 
 if __name__ == "__main__":
