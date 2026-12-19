@@ -19,7 +19,7 @@ MK = os.path.join(ROOT, "go", "ldflags.mk")
 ENV = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="t",
            GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
 ENV.pop("SIGIL_PKG", None)
-SAFE = re.compile(r"^(-X '[A-Za-z0-9./_~-]+\.(Hash|Branch|Dirty|Built|Describe)=[A-Za-z0-9._/+:-]*' ?)+$")
+SAFE = re.compile(r"^(-X '[A-Za-z0-9./_~+-]+\.(Hash|Branch|Dirty|Built|Describe)=[A-Za-z0-9._/+:-]*' ?)+$")
 HOSTILE_TAG = "v1.2.3'$(id>PWNED)"                                   # git refuses a space in a ref; not a quote or $
 OLD_RECIPE = """LDFLAGS := -X 'p.Describe=$(shell git describe --tags --match "v[0-9]*.[0-9]*.[0-9]*" --long 2>/dev/null)'
 show:
@@ -117,8 +117,42 @@ class LdflagsTests(unittest.TestCase):
         self.assertEqual(self.pwned("PWNED3"), [])
 
     def test_a_fork_package_path_is_used(self):
-        f = self.flags(env=dict(ENV, SIGIL_PKG="example.com/fork/sigil_v2/go"))
-        self.assertIn("-X 'example.com/fork/sigil_v2/go.Hash=", f)
+        for pkg in ("example.com/fork/sigil_v2/go", "example.com/a+b/go~x"):
+            f = self.flags(env=dict(ENV, SIGIL_PKG=pkg))
+            self.assertIn(f"-X '{pkg}.Hash=", f)
+
+    def project(self, body):
+        p = os.path.join(self.d, "Makefile")
+        with open(p, "w") as fh:
+            fh.write(body.replace("MK", MK))
+        return subprocess.run(["make", "-s"], cwd=self.d, env=ENV, capture_output=True, text=True, timeout=60)
+
+    def test_the_include_keeps_the_projects_default_goal(self):
+        r = self.project("include MK\nbuild:\n\t@printf 'built %s\\n' \"$(SIGIL_LDFLAGS)\"\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(r.stdout.startswith("built -X '"), r.stdout)
+        r = self.project("all:\n\t@echo all\ninclude MK\n")
+        self.assertEqual(r.stdout.strip(), "all")
+
+    def test_the_package_set_before_the_include_is_used(self):
+        r = self.project("SIGIL_PKG := example.com/fork/go\ninclude MK\nbuild:\n\t@printf '%s\\n' \"$(SIGIL_LDFLAGS)\"\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("-X 'example.com/fork/go.Hash=", r.stdout)
+
+    def test_the_package_changed_after_the_include_stops_the_build(self):
+        r = self.project("include MK\nSIGIL_PKG := example.com/fork/go\nbuild:\n\t@printf '%s\\n' \"$(SIGIL_LDFLAGS)\"\n")
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("set it before the include", r.stderr)
+
+    def test_the_environment_cannot_replace_a_checked_value_or_the_check(self):
+        self.git("tag", "v1.2.3")
+        env = dict(ENV, SIGIL_BRANCH="x'y", SIGIL_DESCRIBE="v1'$(id>PWNED5)", SIGIL_PKG_CHARS="a b ' $ ( ) >")
+        f = self.flags(env=env)
+        self.assertEqual(self.value(f, "Branch"), "main")
+        self.assertRegex(self.value(f, "Describe"), r"^v1\.2\.3-0-g")
+        r = self.make("sigil-ldflags", "sigil_strip=", "SIGIL_PKG=x'y")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.pwned("PWNED5"), [])
 
     def test_a_command_line_value_cannot_replace_a_checked_one(self):
         self.git("tag", "v1.2.3")
