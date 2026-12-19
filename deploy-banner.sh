@@ -50,11 +50,21 @@ realm_sigil_git_info() {
     # Written by a JSON encoder, from the environment: a branch or tag may legally contain a double quote
     # (feature"x), which broke the old hand-written heredoc JSON for every reader (xreview 11-13).
     H="$HASH" B="$BRANCH" D="$DIRTY" T="$BUILT" X="$DESCRIBE" python3 -c '
-import json, os, sys
+import json, os, sys, tempfile
 e = os.environ
-with open(sys.argv[1], "w") as f:
-    json.dump({"hash": e["H"], "branch": e["B"], "dirty": e["D"] == "true", "built": e["T"], "describe": e["X"]}, f)
-    f.write("\n")
+out = sys.argv[1]
+# a temp file in the same directory and a rename: a reader never sees half a file, a failed write leaves the old one,
+# and a hard link to the old file is not rewritten through (#21 item 3)
+fd, tmp = tempfile.mkstemp(prefix=".git_info.", dir=os.path.dirname(os.path.abspath(out)))
+try:
+    with os.fdopen(fd, "w") as f:
+        json.dump({"hash": e["H"], "branch": e["B"], "dirty": e["D"] == "true", "built": e["T"], "describe": e["X"]}, f)
+        f.write("\n")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, out)
+except BaseException:
+    os.unlink(tmp)
+    raise
 ' "$outfile"
 }
 
