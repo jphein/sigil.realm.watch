@@ -88,9 +88,43 @@ def _probe_git(cwd: str) -> tuple[dict, bool]:
     return info, branch.returncode == 0 and status.returncode == 0 and described
 
 
+def _read_git_info_file(cwd: str) -> dict | None:
+    """The .git_info JSON that realm_sigil_git_info (deploy-banner.sh) bakes before an rsync deploy that leaves .git
+    behind. Same file and same rules as js/handler.js readGitInfoFile, so both bindings name one tree alike (#21 item
+    5). describe is None when the file predates it (issue #3)."""
+    try:
+        with open(os.path.join(cwd, ".git_info"), encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(d, dict) or not isinstance(d.get("hash"), str):
+        return None
+    return {"hash": d["hash"], "branch": d["branch"] if isinstance(d.get("branch"), str) else "unknown",
+            "dirty": d.get("dirty") is True, "describe": d["describe"] if isinstance(d.get("describe"), str) else None}
+
+
+def _live_describe(cwd: str) -> str:
+    try:
+        r = subprocess.run(["git", *DESCRIBE_ARGS], capture_output=True, text=True, errors="replace", cwd=cwd,
+                           timeout=GIT_TIMEOUT, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
 def _git_info(project_dir: str | None = None) -> dict:
-    """Gather git info for project_dir (default: cwd), memoized per directory."""
+    """Gather git info for project_dir (default: cwd): the baked .git_info when there is one (as the JS handler),
+    else live git, memoized per directory."""
     cwd = os.path.abspath(project_dir or os.getcwd())
+    baked = _read_git_info_file(cwd)
+    if baked is not None:
+        if baked["describe"] is None:
+            # an older file: live git's describe only for the SAME commit (as js/handler.js gitInfo, xreview 11-13)
+            live = _live_describe(cwd)
+            hexpart = live[live.rfind("-g") + 2:] if "-g" in live else ""
+            same = bool(live and hexpart and (hexpart.startswith(baked["hash"]) or baked["hash"].startswith(hexpart)))
+            baked["describe"] = live if same and baked["hash"] != "dev" else ""
+        return baked
 
     def lookup() -> dict | None:
         with _git_lock:
