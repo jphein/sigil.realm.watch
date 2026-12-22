@@ -30,7 +30,7 @@ A shared versioning library that:
 ```go
 http.Handle("/api/version", sigil.Handler("name", "description", "realm", "repo"))
 ```
-Makefile must inject ldflags: Hash, Branch, Dirty, Built.
+Makefile must inject ldflags: Hash, Branch, Dirty, Built (and Describe), through go/ldflags.mk, which checks each value before the build line (#21: a tag or branch may hold quote and $( ), and the old pasted recipe ran it).
 
 ### Python
 ```python
