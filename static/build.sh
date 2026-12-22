@@ -84,7 +84,7 @@ echo ""
 SIGIL_NAME="$NAME" SIGIL_DESCRIPTION="$DESCRIPTION" SIGIL_VERSION="$VERSION_NAME" SIGIL_BRANCH="$BRANCH" \
 SIGIL_DIRTY="$DIRTY" SIGIL_BUILT="$BUILT" SIGIL_REPO="$REPO" SIGIL_COMMIT_URL="$COMMIT_URL" \
 SIGIL_DESCRIBE="$DESCRIBE" python3 -c "
-import json, os, sys
+import json, os, sys, tempfile
 e = os.environ
 sys.path.insert(0, e['SIGIL_PY'])
 from realm_sigil import parse_describe
@@ -101,9 +101,17 @@ data = {
     'commit_url': e['SIGIL_COMMIT_URL'],
 }
 data['semver'], data['build'] = parse_describe(e['SIGIL_DESCRIBE'], data['dirty'])
-with open('version.json', 'w') as f:
-    json.dump(data, f, indent=2)
-    f.write('\\n')
+# a temp file and a rename (#21 item 3): a reader never sees half a file; a hard link to the old one is not rewritten
+fd, tmp = tempfile.mkstemp(prefix='.version.json.', dir='.')
+try:
+    with os.fdopen(fd, 'w') as f:
+        json.dump(data, f, indent=2)
+        f.write('\\n')
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, 'version.json')
+except BaseException:
+    os.unlink(tmp)
+    raise
 "
 
 echo -e "  ${DIM}✓ version.json written${RESET}"
