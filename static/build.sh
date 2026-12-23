@@ -41,8 +41,13 @@ BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")
 # porcelain, like the python and js handlers: staged and untracked changes count (git diff --quiet saw neither)
 # a FAILED status inside a work tree is not proof of clean: count it dirty (xreview 11-16 backfill of #20)
 DIRTY=false
+# the sigil's own untracked outputs (.git_info, version.json, their atomic-write temps) are what the last build
+# left, not a source change (#21 item 4); same pattern as the handlers' OWN_OUTPUT; every untracked file listed
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  if st=$(git status --porcelain --untracked-files=normal 2>/dev/null); then [ -n "$st" ] && DIRTY=true; else DIRTY=true; fi
+  if st=$(git status --porcelain --untracked-files=all 2>/dev/null); then
+    st=$(printf '%s\n' "$st" | LC_ALL=C grep -v -E '^[?][?] (.*/)?([.]git_info|version[.]json|[.]git_info[.][^/]*|[.]version[.]json[.][^/]*)$' || true)
+    [ -n "$st" ] && DIRTY=true
+  else DIRTY=true; fi
 fi
 BUILT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 # Nearest version tag for semver/build (issue #3); "" when the project has none.

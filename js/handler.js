@@ -11,6 +11,10 @@ const { versionObject, DESCRIBE_ARGS } = require('./index');
 const startTime = Date.now();
 const startISO = new Date().toISOString();
 
+// The sigil's own build outputs (#21 item 4): an UNTRACKED .git_info or version.json, or the temp file of either's
+// atomic write, is what the last build left, not a change to the source. Same pattern as python's OWN_OUTPUT.
+const OWN_OUTPUT = /^\?\? (?:.*\/)?(?:\.git_info|version\.json|\.git_info\.[^/]*|\.version\.json\.[^/]*)$/;
+
 /**
  * Read git state from a `.git_info` JSON file if present at `cwd`. This
  * is the artifact `realm_sigil_git_info` (in deploy-banner.sh) bakes
@@ -79,7 +83,9 @@ function gitInfo(cwd) {
     info.branch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { ...GIT_OPTS, cwd }).trim() || 'unknown';
     // `status --porcelain` sees staged and untracked changes; `git diff --quiet` saw neither. Same rule as
     // python's handler, so the two report the same "dirty" and the same build for one tree (xreview 11-13).
-    info.dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=normal'], { ...GIT_OPTS, cwd }).trim() !== '';
+    // every untracked file listed (all), and the sigil's own untracked outputs left out (#21 item 4; OWN_OUTPUT)
+    info.dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { ...GIT_OPTS, cwd })
+      .split('\n').some((line) => line !== '' && !OWN_OUTPUT.test(line));
     info.describe = liveDescribe(cwd);
   } catch {
     // git not available

@@ -11,6 +11,7 @@ Run: python3 -m unittest discover -s python/tests
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -76,9 +77,8 @@ class RealRepo(unittest.TestCase):
         self.write("a.txt", "1")
         self.git("add", "a.txt")
         self.git("commit", "-q", "-m", "one")
-        # this test's own outputs must not make the tree dirty (python counts untracked files as dirty)
-        with open(os.path.join(self.d, ".git", "info", "exclude"), "a") as f:
-            f.write("site/\n.git_info\n")
+        # no exclude list: the emitters' own outputs (site/version.json, .git_info) stay in the tree, as on a plain
+        # checkout, and must not make the next build dirty (#21 item 4)
 
     def tearDown(self):
         shutil.rmtree(self.d, ignore_errors=True)
@@ -205,6 +205,47 @@ class RealRepo(unittest.TestCase):
         self.git("add", "a.txt")
         self.assert_all(*want)
         self.assertTrue(self.baked_git_info()["dirty"])
+
+    def make_dirty(self):
+        r = subprocess.run(["make", "-s", "-f", os.path.join(ROOT, "go", "ldflags.mk"), "sigil-ldflags"], cwd=self.d,
+                           env=GIT_ENV, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return re.search(r"\.Dirty=(true|false)'", r.stdout).group(1)
+
+    def test_a_second_build_is_not_dirtied_by_the_first(self):
+        # #21 item 4: the last build's own outputs (an untracked .git_info, site/version.json, a temp left by a killed
+        # write) are not a change to the source; every emitter reads the tree the same way
+        self.git("tag", "v2.0.0")
+        clean = ("v2.0.0", "v2.0.0")
+        self.assertIs(self.baked_git_info()["dirty"], False)
+        self.assertEqual(self.static_fields(), clean)
+        for leftover in (".git_info.k1Zz9q", os.path.join("site", ".version.json.Qx81ab")):
+            self.write(leftover, "{")
+        self.assertIs(self.baked_git_info()["dirty"], False, "deploy-banner.sh, second build")
+        self.assertEqual(self.static_fields(), clean, "static/build.sh, second build")
+        if shutil.which("make"):
+            self.assertEqual(self.make_dirty(), "false", "go/ldflags.mk")
+        os.remove(os.path.join(self.d, ".git_info"))      # the live path in both handlers
+        self.assertEqual(self.python_fields(), clean, "python handler")
+        if NODE or os.environ.get("CI"):
+            self.assertEqual(self.js_fields()[:2], clean, "js handler (live git)")
+        # ...and only the outputs: a real untracked file, one in a new directory, or a TRACKED version.json changed
+        for change in ("notes.txt", os.path.join("docs", "plan.md")):
+            self.write_path(change, "x")
+            self.assert_all("v2.0.0", "v2.0.0+%s.dirty" % self.short())
+            if shutil.which("make"):
+                self.assertEqual(self.make_dirty(), "true", change)
+            os.remove(os.path.join(self.d, change))
+        self.write("version.json", "{}")
+        self.git("add", "version.json")
+        self.git("commit", "-q", "-m", "a tracked version.json")
+        self.write("version.json", '{"x": 1}')
+        self.assertEqual(self.python_fields()[1].endswith(".dirty"), True, "a tracked version.json changed is dirty")
+        self.assertIs(self.baked_git_info()["dirty"], True)
+
+    def write_path(self, name, text):
+        os.makedirs(os.path.dirname(os.path.join(self.d, name)), exist_ok=True)
+        self.write(name, text)
 
     def test_a_newer_tag_that_only_looks_like_a_version_does_not_displace_one(self):
         self.git("tag", "v1.2.3")
