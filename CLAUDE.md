@@ -86,7 +86,10 @@ for python and js). Go gets the input from the `Describe` ldflag (see `go/sigil.
 carries it as `"describe"` for hosts deployed without `.git` (js asks live git when an older `.git_info` lacks it).
 The glob skips tags that only look like versions (`v9-beta`); a tag that matches it but is not semver (`v1.2.3.4`)
 gives `""` rather than a wrong answer. `dirty` is `git status --porcelain` (staged and untracked count) in every
-emitter: python, js, `.git_info` and `static/build.sh`, which also names builds via `realm_sigil.generate_name` now.
+emitter: python, js, `.git_info`, `static/build.sh` and `go/ldflags.mk` (`static/build.sh` also names builds via
+`realm_sigil.generate_name` now). The sigil's own untracked outputs (`.git_info`, `version.json` and the temp file of
+either's atomic write) are left out, so one build never makes the next one dirty; a tracked file of either name that
+changed still counts (#21 item 4). The pattern is the same in all five; change it in all five.
 
 ## Cross-Language Consistency
 

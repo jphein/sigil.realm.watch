@@ -33,8 +33,9 @@ override sigil_pkg_same = $(if $(filter-out $(sigil_pkg),$(SIGIL_PKG))$(filter-o
 override SIGIL_HASH := $(or $(shell git rev-parse --short HEAD 2>/dev/null | LC_ALL=C grep -E -m1 '^[0-9a-f]{4,40}$$'),dev)
 override SIGIL_BRANCH := $(or $(shell git rev-parse --abbrev-ref HEAD 2>/dev/null | LC_ALL=C grep -E -m1 '^[A-Za-z0-9._/-]{1,200}$$'),unknown)
 # porcelain, like every other emitter; a status that FAILS inside a work tree counts as dirty (#22); outside a work
-# tree (no repo, a bare repo, inside .git) it is false
-override SIGIL_DIRTY := $(if $(shell test "$$(git rev-parse --is-inside-work-tree 2>/dev/null)" = true && { git status --porcelain --untracked-files=normal 2>/dev/null || echo failed; }),true,false)
+# tree (no repo, a bare repo, inside .git) it is false. The sigil's own untracked outputs (.git_info, version.json and
+# their atomic-write temps) are left out, as in every other emitter (#21 item 4).
+override SIGIL_DIRTY := $(if $(shell test "$$(git rev-parse --is-inside-work-tree 2>/dev/null)" = true && { s=$$(git status --porcelain --untracked-files=all 2>/dev/null) || s=failed; printf '%s\n' "$$s" | LC_ALL=C grep -v -E '^[?][?] (.*/)?([.]git_info|version[.]json|[.]git_info[.][^/]*|[.]version[.]json[.][^/]*)$$'; }),true,false)
 override SIGIL_BUILT := $(shell date -u +%Y-%m-%dT%H:%M:%SZ | LC_ALL=C grep -E -m1 '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$$')
 override SIGIL_DESCRIBE := $(shell git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --long 2>/dev/null | LC_ALL=C grep -E -m1 '^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?-[0-9]+-g[0-9a-f]{4,40}$$')
 override SIGIL_LDFLAGS = $(sigil_pkg_same)-X '$(sigil_pkg).Hash=$(SIGIL_HASH)' -X '$(sigil_pkg).Branch=$(SIGIL_BRANCH)' -X '$(sigil_pkg).Dirty=$(SIGIL_DIRTY)' -X '$(sigil_pkg).Built=$(SIGIL_BUILT)' -X '$(sigil_pkg).Describe=$(SIGIL_DESCRIBE)'

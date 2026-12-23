@@ -3,6 +3,7 @@
 import json
 import os
 import platform
+import re
 import socket
 import subprocess
 import sys
@@ -23,6 +24,18 @@ GIT_TIMEOUT = 5
 # After a failed probe, serve the unknowns for this long before trying git again, so a
 # hanging git costs one request a timeout instead of serializing every request behind it.
 GIT_RETRY_AFTER = 30
+
+# The sigil's own build outputs (#21 item 4): an UNTRACKED .git_info (deploy-banner.sh) or version.json
+# (static/build.sh), or the temp file of either's atomic write, is what the last build left, not a change to the source,
+# so it never makes the next build dirty. A tracked file of either name that changed still counts. The same pattern is
+# in js/handler.js, deploy-banner.sh, static/build.sh and go/ldflags.mk.
+OWN_OUTPUT = re.compile(r"^\?\? (?:.*/)?(?:\.git_info|version\.json|\.git_info\.[^/]*|\.version\.json\.[^/]*)$")
+
+
+def porcelain_dirty(porcelain: str) -> bool:
+    """True when `git status --porcelain` lists anything but the sigil's own untracked outputs."""
+    return any(line and not OWN_OUTPUT.match(line) for line in porcelain.splitlines())
+
 
 _UNKNOWN = {"hash": "dev", "branch": "unknown", "dirty": False, "describe": ""}
 
@@ -64,8 +77,9 @@ def _probe_git(cwd: str) -> tuple[dict, bool]:
             # costs a non-repo deploy one fork per GIT_RETRY_AFTER instead.
             return dict(_UNKNOWN), False
         branch = run("rev-parse", "--abbrev-ref", "HEAD")
-        # `status --porcelain` sees untracked files; `git diff --quiet` did not.
-        status = run("status", "--porcelain", "--untracked-files=normal")
+        # `status --porcelain` sees untracked files; `git diff --quiet` did not. Every untracked file is listed (all),
+        # so the sigil's own outputs can be told apart from a new directory of source (#21 item 4).
+        status = run("status", "--porcelain", "--untracked-files=all")
         # No version tag is the normal case for most projects: git exits 128 with one of _NO_TAG's messages, and
         # that is a complete answer (describe ""). Any OTHER failure is transient as far as we can tell, so the probe
         # is incomplete and retried after GIT_RETRY_AFTER rather than pinning an empty semver for the process
@@ -79,7 +93,7 @@ def _probe_git(cwd: str) -> tuple[dict, bool]:
     info = {
         "hash": head.stdout.strip() or "dev",
         "branch": branch.stdout.strip() or "unknown",
-        "dirty": bool(status.stdout.strip()),
+        "dirty": porcelain_dirty(status.stdout),
         "describe": describe.stdout.strip() if describe.returncode == 0 else "",
     }
     described = describe.returncode == 0 or any(m in describe.stderr for m in _NO_TAG)
