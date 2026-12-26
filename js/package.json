@@ -37,5 +37,8 @@
       "optional": true
     }
   },
+  "scripts": {
+    "test": "bun test handler.test.js"
+  },
   "license": "LGPL-3.0-only"
 }
