@@ -1,5 +1,5 @@
 // realm-sigil JS — handler.js tests.
-// Run with: bun test handler.test.js  (or node --test if Bun isn't available)
+// Run with: npm test (bun test handler.test.js). Bun is required: this file imports bun:test, which node cannot load.
 //
 // Covers the .git_info file fallback, runtime label detection, and the
 // new bunHandler that returns a fetch-API Response. The framework
